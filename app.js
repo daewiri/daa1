@@ -21,6 +21,7 @@
     sentimentPeriod: 'week', // 'week' | 'month' | 'year'
     selectedMonth: '2026-12',
     selectedRegime: 'all',
+    playingInlineIds: new Set(),
     activeModalVideoId: null,
     ytApiKey: '',
     ytQuery: '동적 자산배분 BAA VAA HAA'
@@ -220,45 +221,83 @@
       .map((v) => {
         const stats = getVideoStats(v);
         const hasRealId = Boolean(v.youtubeId);
+        const isPlayingInline = hasRealId && state.playingInlineIds.has(v.id);
         const thumbUrl = hasRealId
           ? `https://i.ytimg.com/vi/${encodeURIComponent(v.youtubeId)}/hqdefault.jpg`
           : '';
+        const externalUrl = hasRealId
+          ? `https://www.youtube.com/watch?v=${encodeURIComponent(v.youtubeId)}`
+          : `https://www.youtube.com/results?search_query=${encodeURIComponent(v.searchQuery || v.title)}`;
+
         const sentimentBadge =
           stats.posRate >= 50
             ? `<span class="badge badge-pos">긍정 ${stats.posRate}%</span>`
             : `<span class="badge badge-neg">부정 ${stats.negRate}%</span>`;
 
-        const thumbHtml = hasRealId
-          ? `<img src="${thumbUrl}" alt="${escapeHtml(v.title)}" loading="lazy"
+        let mediaHtml = '';
+        if (isPlayingInline) {
+          mediaHtml = `
+            <div class="thumb-wrap">
+              <button class="inline-close-btn" data-stop-inline="${escapeHtml(v.id)}" type="button">✕ 닫기</button>
+              <iframe
+                src="https://www.youtube.com/embed/${encodeURIComponent(v.youtubeId)}?autoplay=1"
+                title="${escapeHtml(v.title)}"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowfullscreen>
+              </iframe>
+            </div>
+          `;
+        } else if (hasRealId) {
+          mediaHtml = `
+            <div class="thumb-wrap" data-play-inline="${escapeHtml(v.id)}">
+              <img src="${thumbUrl}" alt="${escapeHtml(v.title)}" loading="lazy"
                    onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');" />
-             <div class="thumb-fallback hidden">
-               <strong>${escapeHtml(v.strategy)}</strong>
-               <span>${escapeHtml(v.channel)}</span>
-             </div>`
-          : `<div class="thumb-fallback">
-               <span class="badge badge-accent">${escapeHtml(v.strategy)}</span>
-               <strong>${escapeHtml(v.channel)}</strong>
-               <span>클릭하여 YouTube 검색 / 링크 연결</span>
-             </div>`;
-
-        return `
-          <article class="video-card" data-id="${escapeHtml(v.id)}">
-            <div class="thumb-wrap" data-open-video="${escapeHtml(v.id)}">
-              ${thumbHtml}
+              <div class="thumb-fallback hidden">
+                <strong>${escapeHtml(v.strategy)}</strong>
+                <span>${escapeHtml(v.channel)}</span>
+              </div>
               <span class="thumb-duration">${escapeHtml(v.duration || '영상')}</span>
               <div class="thumb-play"><div class="play-circle">▶</div></div>
             </div>
+          `;
+        } else {
+          mediaHtml = `
+            <div class="thumb-wrap">
+              <div class="thumb-fallback">
+                <span class="badge badge-accent">${escapeHtml(v.strategy)}</span>
+                <strong>${escapeHtml(v.channel)}</strong>
+                <span>아래 URL 입력으로 바로 재생 연결</span>
+              </div>
+              <span class="thumb-duration">${escapeHtml(v.duration || '영상')}</span>
+            </div>
+          `;
+        }
+
+        const inlineBindHtml = !hasRealId
+          ? `
+            <div class="inline-bind-row">
+              <input type="text" placeholder="유튜브 URL 붙여넣기..." data-inline-input="${escapeHtml(v.id)}" aria-label="유튜브 URL 입력" />
+              <button class="btn btn-outline btn-sm" type="button" data-inline-bind="${escapeHtml(v.id)}">연결</button>
+            </div>
+          `
+          : '';
+
+        return `
+          <article class="video-card" data-id="${escapeHtml(v.id)}">
+            ${mediaHtml}
             <div class="video-body">
               <div class="video-top-meta">
                 <span class="badge badge-accent">${escapeHtml(v.strategy)}</span>
                 ${sentimentBadge}
               </div>
-              <h3 class="video-title" data-open-video="${escapeHtml(v.id)}">${escapeHtml(v.title)}</h3>
+              <h3 class="video-title" ${hasRealId ? `data-play-inline="${escapeHtml(v.id)}"` : ''}>${escapeHtml(v.title)}</h3>
               <div class="video-channel">
                 <span>${escapeHtml(v.channel)}</span>
                 <span>${escapeHtml(v.publishedAt)} · 조회 ${escapeHtml(v.views || '-')}</span>
               </div>
               <p class="video-summary">${escapeHtml(v.summary)}</p>
+              ${inlineBindHtml}
               <div class="sentiment-mini">
                 <div class="sentiment-bar-track" aria-label="긍정 ${stats.posRate}% / 부정 ${stats.negRate}%">
                   <div class="sentiment-bar-pos" style="width: ${stats.posRate}%"></div>
@@ -270,6 +309,9 @@
                 <div class="card-vote-actions">
                   <button class="card-vote-btn pos" data-vote="pos" data-id="${escapeHtml(v.id)}" type="button">👍 공감</button>
                   <button class="card-vote-btn neg" data-vote="neg" data-id="${escapeHtml(v.id)}" type="button">👎 우려</button>
+                  <a class="card-direct-link" href="${externalUrl}" target="_blank" rel="noopener noreferrer">
+                    ${hasRealId ? 'YouTube ↗' : '검색 ↗'}
+                  </a>
                 </div>
               </div>
             </div>
@@ -278,8 +320,34 @@
       })
       .join('');
 
-    grid.querySelectorAll('[data-open-video]').forEach((el) => {
-      el.addEventListener('click', () => openVideoModal(el.dataset.openVideo));
+    grid.querySelectorAll('[data-play-inline]').forEach((el) => {
+      el.addEventListener('click', () => {
+        state.playingInlineIds.add(el.dataset.playInline);
+        renderVideos();
+      });
+    });
+
+    grid.querySelectorAll('[data-stop-inline]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.playingInlineIds.delete(btn.dataset.stopInline);
+        renderVideos();
+      });
+    });
+
+    grid.querySelectorAll('[data-inline-bind]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.inlineBind;
+        const input = grid.querySelector(`[data-inline-input="${id}"]`);
+        const ytId = extractYouTubeId(input ? input.value : '');
+        if (!ytId) {
+          alert('올바른 유튜브 URL 또는 11자리 영상 ID를 입력해 주세요.');
+          return;
+        }
+        bindYouTubeIdToVideo(id, ytId);
+        state.playingInlineIds.add(id);
+        renderVideos();
+      });
     });
 
     grid.querySelectorAll('[data-vote]').forEach((btn) => {
