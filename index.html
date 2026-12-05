@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DAA Pulse — 동적 자산배분 유튜브 큐레이션 &amp; 전략 보드</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 3v18h18" />
+            <path d="m19 9-5 5-4-4-3 3" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">DAA Pulse</h1>
+          <p class="brand-sub">동적 자산배분 유튜브 · 여론 · 월간 전략 보드</p>
+        </div>
+      </div>
+
+      <nav class="main-nav" aria-label="주요 섹션 이동">
+        <a href="#videos-section" class="nav-link active" data-section="videos-section">유튜브 큐레이션</a>
+        <a href="#sentiment-section" class="nav-link" data-section="sentiment-section">긍정·부정 반응</a>
+        <a href="#strategy-section" class="nav-link" data-section="strategy-section">이달의 적용 전략</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="btn-open-api-modal" class="btn btn-ghost btn-sm" type="button" title="YouTube Data API v3 연동">
+          API 연동
+        </button>
+        <button id="btn-open-add-modal" class="btn btn-primary btn-sm" type="button">
+          + 영상 추가
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- 요약 히어로 배너 -->
+    <section class="hero-strip" aria-label="요약 현황">
+      <div class="hero-card">
+        <span class="hero-label">수집된 영상</span>
+        <strong id="hero-video-count" class="hero-value">0개</strong>
+        <span class="hero-hint">VAA · BAA · HAA · DAA · LAA</span>
+      </div>
+      <div class="hero-card">
+        <span class="hero-label">최근 긍정 반응</span>
+        <strong id="hero-positive-rate" class="hero-value text-pos">0%</strong>
+        <span id="hero-positive-hint" class="hero-hint">이번 주 기준</span>
+      </div>
+      <div class="hero-card">
+        <span class="hero-label">기준 월 전략 현황</span>
+        <strong id="hero-strategy-summary" class="hero-value">-</strong>
+        <span id="hero-strategy-month" class="hero-hint">2026년 12월</span>
+      </div>
+    </section>
+
+    <!-- 1. 동적 자산배분 유튜브 영상 큐레이션 -->
+    <section id="videos-section" class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">동적 자산배분 유튜브 영상 모음</h2>
+          <p class="panel-desc">전략별·반응별 영상을 필터링하고, 직접 유튜브 URL을 추가해 나만의 큐레이션을 만들 수 있습니다.</p>
+        </div>
+        <div class="api-status-wrap">
+          <span id="api-badge" class="badge badge-muted">큐레이션 샘플 + 로컬 저장</span>
+          <button id="btn-fetch-youtube" class="btn btn-outline btn-sm hidden" type="button">
+            유튜브 실시간 검색
+          </button>
+        </div>
+      </div>
+
+      <div class="controls-bar">
+        <div class="search-box">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.3-4.3" />
+          </svg>
+          <input id="video-search" type="search" placeholder="제목, 채널명, 키워드 검색 (예: BAA, 카나리아, 휩쏘)..." aria-label="영상 검색" />
+        </div>
+
+        <div class="select-group">
+          <select id="sentiment-filter" aria-label="반응 필터">
+            <option value="all">반응 전체</option>
+            <option value="positive">긍정 반응 우세</option>
+            <option value="negative">부정/비판 우세</option>
+          </select>
+
+          <select id="video-sort" aria-label="정렬 기준">
+            <option value="latest">최신순</option>
+            <option value="positiveRate">긍정률 높은순</option>
+            <option value="negativeRate">비판률 높은순</option>
+            <option value="engagement">반응 많은순</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="strategy-chips" class="chips-row" role="tablist" aria-label="전략 필터"></div>
+
+      <div id="video-grid" class="video-grid" aria-live="polite"></div>
+      <div id="video-empty" class="empty-state hidden">
+        <p>조건에 맞는 영상이 없습니다. 필터를 초기화하거나 새 영상을 추가해 보세요.</p>
+        <button id="btn-reset-filters" class="btn btn-outline btn-sm" type="button">필터 초기화</button>
+      </div>
+    </section>
+
+    <!-- 2. 긍정/부정 반응 주·월·년 단위 분석 -->
+    <section id="sentiment-section" class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">동적 자산배분 긍정 · 부정 반응 추이</h2>
+          <p class="panel-desc">유튜브 댓글 및 투자자 반응을 주간, 월간, 연간 단위로 비교하여 시장 심리를 확인하세요.</p>
+        </div>
+        <div class="segmented" role="tablist" aria-label="기간 단위 선택">
+          <button class="seg-btn active" data-period="week" type="button" role="tab" aria-selected="true">주간 (주)</button>
+          <button class="seg-btn" data-period="month" type="button" role="tab" aria-selected="false">월간 (월)</button>
+          <button class="seg-btn" data-period="year" type="button" role="tab" aria-selected="false">연간 (년)</button>
+        </div>
+      </div>
+
+      <div class="sentiment-kpis">
+        <div class="kpi-box">
+          <span class="kpi-label">기간 평균 긍정 비율</span>
+          <strong id="kpi-pos" class="kpi-value text-pos">0%</strong>
+          <span id="kpi-pos-delta" class="kpi-sub">-</span>
+        </div>
+        <div class="kpi-box">
+          <span class="kpi-label">기간 평균 부정 비율</span>
+          <strong id="kpi-neg" class="kpi-value text-neg">0%</strong>
+          <span id="kpi-neg-delta" class="kpi-sub">-</span>
+        </div>
+        <div class="kpi-box">
+          <span class="kpi-label">누적 분석 표본</span>
+          <strong id="kpi-total" class="kpi-value">0건</strong>
+          <span id="kpi-period-name" class="kpi-sub">최근 7주</span>
+        </div>
+      </div>
+
+      <div class="chart-layout">
+        <div class="chart-card">
+          <div class="chart-head">
+            <h3 id="chart-title" class="chart-title">주간 긍정 vs 부정 비율</h3>
+            <div class="chart-legend">
+              <span class="legend-item"><i class="dot dot-pos"></i>긍정 반응 (%)</span>
+              <span class="legend-item"><i class="dot dot-neg"></i>부정 반응 (%)</span>
+            </div>
+          </div>
+          <div id="sentiment-chart-wrap" class="chart-wrap">
+            <!-- SVG 차트가 JS로 렌더링됩니다 -->
+          </div>
+          <div id="chart-tooltip" class="chart-tooltip hidden" role="status"></div>
+        </div>
+
+        <div class="strategy-sentiment-card">
+          <h3 class="chart-title">전략별 영상 반응 분포 (실시간 집계)</h3>
+          <p class="strategy-sentiment-sub">카드에서 긍정/부정 버튼을 누르면 즉시 반영됩니다.</p>
+          <div id="strategy-sentiment-list" class="strategy-sentiment-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 주요 동적 자산배분 이달의 적용 전략 -->
+    <section id="strategy-section" class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">주요 동적 자산배분 이달의 적용 전략</h2>
+          <p class="panel-desc">선택한 월의 카나리아 자산 시그널에 따른 전략별 현재 적용 포트폴리오와 비중을 확인하세요.</p>
+        </div>
+        <div class="strategy-controls">
+          <select id="strategy-month-select" aria-label="기준 월 선택">
+            <option value="2026-12">2026년 12월 (최신)</option>
+            <option value="2026-11">2026년 11월</option>
+            <option value="2026-10">2026년 10월</option>
+          </select>
+          <button id="btn-open-simulator" class="btn btn-outline btn-sm" type="button">
+            카나리아 시뮬레이터
+          </button>
+        </div>
+      </div>
+
+      <div id="market-context-banner" class="context-banner"></div>
+
+      <div class="regime-filter-row" role="tablist" aria-label="시장 국면 필터">
+        <button class="chip active" data-regime="all" type="button">전체 전략</button>
+        <button class="chip" data-regime="offensive" type="button">공격 모드</button>
+        <button class="chip" data-regime="neutral" type="button">혼합/중립</button>
+        <button class="chip" data-regime="defensive" type="button">방어 모드</button>
+      </div>
+
+      <div id="strategy-grid" class="strategy-grid"></div>
+
+      <p class="disclaimer">
+        ※ 본 월간 전략 보드는 각 전략의 공개된 알고리즘(13612W 모멘텀, TIP 카나리아, 200일 이동평균 등)을 기반으로 정리한 참고용 시그널 스냅샷이며, 투자 권유가 아닙니다.
+      </p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>DAA Pulse · Pure HTML / CSS / JavaScript (No Build Framework)</span>
+      <span>로컬 저장소(localStorage)에 추가한 영상과 투표가 자동 저장됩니다.</span>
+    </div>
+  </footer>
+
+  <!-- 영상 재생 및 상세 모달 -->
+  <div id="video-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-video-title">
+    <div class="modal-backdrop" data-close="video-modal"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="modal-video-title" class="modal-title">영상 상세</h3>
+        <button class="icon-btn" type="button" data-close="video-modal" aria-label="닫기">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="player-wrap">
+          <iframe id="modal-iframe" title="유튜브 플레이어" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+          <div id="modal-player-fallback" class="player-fallback hidden">
+            <p id="modal-player-msg" class="player-fallback-msg"></p>
+            <a id="modal-fallback-link" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+              YouTube에서 바로 열기 ↗
+            </a>
+          </div>
+        </div>
+        <div id="modal-bind-bar" class="bind-bar hidden">
+          <input id="modal-bind-input" type="text" placeholder="실제 유튜브 URL을 붙여넣으면 이 카드에 바로 연결됩니다..." aria-label="유튜브 URL 연결" />
+          <button id="modal-bind-btn" class="btn btn-outline btn-sm" type="button">링크 연결</button>
+        </div>
+        <div class="modal-meta">
+          <span id="modal-channel" class="badge badge-muted"></span>
+          <span id="modal-strategy" class="badge badge-accent"></span>
+          <span id="modal-date" class="text-muted"></span>
+        </div>
+        <p id="modal-summary" class="modal-summary"></p>
+        <div class="modal-footer-actions">
+          <div class="vote-group">
+            <button id="modal-vote-pos" class="btn btn-pos btn-sm" type="button">👍 긍정 <span id="modal-pos-count">0</span></button>
+            <button id="modal-vote-neg" class="btn btn-neg btn-sm" type="button">👎 부정 <span id="modal-neg-count">0</span></button>
+          </div>
+          <a id="modal-youtube-link" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">
+            YouTube에서 열기 ↗
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 새 영상 추가 모달 -->
+  <div id="add-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="add-modal-title">
+    <div class="modal-backdrop" data-close="add-modal"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="add-modal-title" class="modal-title">동적 자산배분 유튜브 영상 추가</h3>
+        <button class="icon-btn" type="button" data-close="add-modal" aria-label="닫기">&times;</button>
+      </div>
+      <form id="add-video-form" class="modal-body form-stack">
+        <label class="field">
+          <span>유튜브 URL 또는 영상 ID *</span>
+          <input id="input-url" type="text" required placeholder="https://www.youtube.com/watch?v=..." />
+        </label>
+        <label class="field">
+          <span>영상 제목 *</span>
+          <input id="input-title" type="text" required placeholder="예: BAA 전략 12월 리밸런싱 점검" />
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>채널명</span>
+            <input id="input-channel" type="text" placeholder="예: 퀀트투자 연구소" />
+          </label>
+          <label class="field">
+            <span>전략 분류</span>
+            <select id="input-strategy">
+              <option value="BAA">BAA</option>
+              <option value="VAA">VAA</option>
+              <option value="HAA">HAA</option>
+              <option value="DAA">DAA</option>
+              <option value="LAA">LAA</option>
+              <option value="GEM">듀얼모멘텀</option>
+              <option value="GENERAL">이론/비교</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          <span>영상 논조 (초기 반응)</span>
+          <select id="input-sentiment">
+            <option value="positive">긍정적 (효과/장점 중심)</option>
+            <option value="negative">부정적/비판적 (한계/주의점 중심)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>핵심 요약</span>
+          <textarea id="input-summary" rows="3" placeholder="영상의 주요 내용을 간단히 메모하세요."></textarea>
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close="add-modal">취소</button>
+          <button type="submit" class="btn btn-primary">추가하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- YouTube Data API v3 설정 모달 -->
+  <div id="api-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="api-modal-title">
+    <div class="modal-backdrop" data-close="api-modal"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="api-modal-title" class="modal-title">YouTube Data API v3 연동 (선택)</h3>
+        <button class="icon-btn" type="button" data-close="api-modal" aria-label="닫기">&times;</button>
+      </div>
+      <form id="api-form" class="modal-body form-stack">
+        <p class="text-muted text-sm">
+          API 키 없이도 기본 큐레이션과 영상 추가 기능을 모두 사용할 수 있습니다. YouTube Data API v3 키를 입력하면 브라우저에서 직접 실시간 유튜브 검색 결과를 불러올 수 있습니다.
+        </p>
+        <label class="field">
+          <span>YouTube Data API v3 Key</span>
+          <input id="input-api-key" type="password" placeholder="AIza..." autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>검색 키워드</span>
+          <input id="input-api-query" type="text" value="동적 자산배분 BAA VAA HAA" />
+        </label>
+        <div class="modal-actions">
+          <button id="btn-clear-api" type="button" class="btn btn-ghost">키 삭제</button>
+          <button type="submit" class="btn btn-primary">저장 및 검색 활성화</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 카나리아 시뮬레이터 모달 -->
+  <div id="sim-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="sim-modal-title">
+    <div class="modal-backdrop" data-close="sim-modal"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="sim-modal-title" class="modal-title">카나리아 시그널 시뮬레이터</h3>
+        <button class="icon-btn" type="button" data-close="sim-modal" aria-label="닫기">&times;</button>
+      </div>
+      <div class="modal-body form-stack">
+        <p class="text-muted text-sm">주요 카나리아 자산의 모멘텀(+ / -) 상태를 토글하면 각 전략이 공격 모드와 방어 모드로 어떻게 전환되는지 즉시 확인할 수 있습니다.</p>
+        <div class="sim-toggles">
+          <label class="toggle-item"><input type="checkbox" id="sim-spy" checked /> <span>SPY (미국 대형주) 플러스(+)</span></label>
+          <label class="toggle-item"><input type="checkbox" id="sim-vea" checked /> <span>VEA/EFA (선진국) 플러스(+)</span></label>
+          <label class="toggle-item"><input type="checkbox" id="sim-vwo" checked /> <span>VWO/EEM (신흥국) 플러스(+)</span></label>
+          <label class="toggle-item"><input type="checkbox" id="sim-bnd" checked /> <span>BND/AGG (미국 종합채권) 플러스(+)</span></label>
+          <label class="toggle-item"><input type="checkbox" id="sim-tip" checked /> <span>TIP (물가연동채 - HAA용) 플러스(+)</span></label>
+        </div>
+        <div id="sim-results" class="sim-results"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
